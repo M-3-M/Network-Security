@@ -1,5 +1,6 @@
 *.key
 *.cert
+*.auth
 
 .venv
 .vscode

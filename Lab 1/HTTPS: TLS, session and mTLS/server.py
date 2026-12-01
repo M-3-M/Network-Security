@@ -1,5 +1,3 @@
-# netsec{mTLS_wh0_4r3_y0u_d8b9a744}
-
 import secrets
 import ssl
 import threading
@@ -8,16 +6,17 @@ from pathlib import Path
 from flask import Flask, jsonify, make_response, request
 
 app = Flask(__name__)
+mtls_app = Flask(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 
 PASSWORD = "netsec"
-COOKIE_NAME = "session"
-
 SESSIONS = {}
+lock = threading.Lock()
 
 cert_file = str(BASE_DIR / "server.cert")
 key_file = str(BASE_DIR / "server.key")
+ca_file = str(BASE_DIR / "ca.crt")
 
 
 @app.route("/", methods=["GET"])
@@ -27,64 +26,68 @@ def index():
 
 @app.route("/login", methods=["POST"])
 def login():
-    data = request.get_json()
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify(), 400
 
     user = data.get("user")
     password = data.get("password")
 
+    if not isinstance(user, str) or not isinstance(password, str):
+        return jsonify(), 400
+
     if password != PASSWORD:
-        return jsonify({"error": "unauthorized"}), 401
+        return jsonify(), 401
 
     session_id = secrets.token_urlsafe(32)
-    SESSIONS[session_id] = user
 
-    resp = make_response(jsonify({"user": user}), 200)
-    resp.set_cookie(
-        COOKIE_NAME,
-        session_id,
-        secure=True,
-        httponly=True,
-    )
-    return resp
+    with lock:
+        SESSIONS[session_id] = user
+
+    response = make_response(jsonify(user=user), 200)
+    response.set_cookie("session", session_id, secure=True, httponly=True)
+
+    return response
 
 
 @app.route("/me", methods=["GET"])
 def me():
-    session_id = request.cookies.get(COOKIE_NAME)
+    session_id = request.cookies.get("session")
 
-    user = SESSIONS.get(session_id) if session_id else None
+    with lock:
+        user = SESSIONS.get(session_id)
 
     if user is None:
-        return jsonify({"error": "unauthorized"}), 401
+        return jsonify(), 401
 
-    return jsonify({"user": user}), 200
+    return jsonify(user=user), 200
 
 
-@app.route("/whoami", methods=["GET"])
+@mtls_app.route("/whoami", methods=["GET"])
 def whoami():
     sock = request.environ.get("werkzeug.socket")
     cert = sock.getpeercert() if sock else None
-    if not cert:
-        return "unauthorized", 401
 
-    for rdn in cert["subject"]:
+    if not cert:
+        return "", 401
+
+    for rdn in cert.get("subject", ()):
         for key, value in rdn:
             if key == "commonName":
                 return value, 200, {"Content-Type": "text/plain"}
 
-    return "unauthorized", 401
+    return "", 401
 
 
 def main():
-    # port 8443
     ctx_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx_tls.load_cert_chain(cert_file, key_file)
 
-    # port 8444
     ctx_mtls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx_mtls.load_cert_chain(cert_file, key_file)
     ctx_mtls.verify_mode = ssl.CERT_REQUIRED
-    ctx_mtls.load_verify_locations(str(BASE_DIR / "ca.crt"))
+    ctx_mtls.load_verify_locations(ca_file)
 
     threading.Thread(
         target=app.run,
@@ -94,10 +97,9 @@ def main():
             "ssl_context": ctx_tls,
             "threaded": True,
         },
-        daemon=True,
     ).start()
 
-    app.run(host="0.0.0.0", port=8444, ssl_context=ctx_mtls, threaded=True)
+    mtls_app.run(host="0.0.0.0", port=8444, ssl_context=ctx_mtls, threaded=True)
 
 
 if __name__ == "__main__":

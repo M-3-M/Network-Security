@@ -1,5 +1,3 @@
-# flag: netsec{0n3_l1n3_4t_4_t1m3_bd8c98b2}
-
 import socket
 import threading
 
@@ -7,70 +5,84 @@ HOST = "0.0.0.0"
 PORT = 9001
 
 store = {}
+lock = threading.Lock()
 
 
 def handle_command(line):
-    parts = line.strip().split(" ", 2)
-    cmd = parts[0].upper() if parts else ""
+    if not all(32 <= c <= 126 for c in line):
+        return b"ERR"
 
-    if cmd == "PING":
-        return "PONG"
+    if line == b"PING":
+        return b"PONG"
 
-    if cmd == "ECHO":
-        return line.strip()[len("ECHO ") :]
+    if line.startswith(b"ECHO "):
+        return line[5:]
 
-    if cmd == "SET" and len(parts) >= 3:
-        store[parts[1]] = parts[2]
-        return "OK"
+    if line.startswith(b"SET "):
+        key, sep, value = line[4:].partition(b" ")
 
-    if cmd == "GET" and len(parts) >= 2:
-        return store.get(parts[1], "NOT_FOUND")
+        if not sep or not key or not value:
+            return b"ERR"
 
-    return "ERR"
+        with lock:
+            store[key] = value
+
+        return b"OK"
+
+    if line.startswith(b"GET "):
+        key = line[4:]
+
+        if not key or b" " in key:
+            return b"ERR"
+
+        with lock:
+            return store.get(key, b"NOT_FOUND")
+
+    return b"ERR"
 
 
-def handle_client(conn, addr):
+def handle_client(conn):
     with conn:
-        print(f"Connected by {addr}")
-        buffer = ""
+        buffer = bytearray()
+
         try:
             while True:
                 data = conn.recv(1024)
+
                 if not data:
                     break
 
-                buffer += data.decode("utf-8")
+                buffer.extend(data)
 
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    line = line.strip("\r")
-                    print("Command:", line)
+                while True:
+                    pos = buffer.find(b"\n")
 
-                    try:
-                        response = handle_command(line)
-                    except ConnectionError as e:
-                        print(e)
-                        response = "ERR"
+                    if pos == -1:
+                        break
 
-                    print("Response:", response)
-                    conn.sendall((response + "\n").encode("utf-8"))
-        except ConnectionError as e:
-            print(f"Client {addr} error: {e}")
-        print(f"Disconnected {addr}")
+                    line = bytes(buffer[:pos])
+                    del buffer[: pos + 1]
+
+                    if line.endswith(b"\r"):
+                        line = line[:-1]
+
+                    response = handle_command(line)
+                    conn.sendall(response + b"\n")
+
+        except ConnectionError:
+            pass
 
 
 def main():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind((HOST, PORT))
-        s.listen()
-        print(f"Listening on {HOST}:{PORT}")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind((HOST, PORT))
+        server.listen()
 
         while True:
-            conn, addr = s.accept()
-            threading.Thread(
-                target=handle_client, args=(conn, addr), daemon=True
-            ).start()
+            conn, _ = server.accept()
+
+            threading.Thread(target=handle_client, args=(conn,), daemon=True).start()
 
 
 if __name__ == "__main__":

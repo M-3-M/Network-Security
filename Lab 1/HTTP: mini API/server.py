@@ -1,12 +1,9 @@
-# flag: netsec{1m_4_t34p0t_418_4297bda6}
-
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
 store = {}
-
-id = -1
+next_id = 0
 
 
 @app.route("/", methods=["GET"])
@@ -22,39 +19,45 @@ def echo():
 
 @app.route("/notes", methods=["POST"])
 def post_note():
-    global id
+    global next_id
 
-    if not request.is_json:
-        return jsonify(error="Content-Type must be application/json"), 415
+    if request.mimetype != "application/json":
+        return jsonify(), 415
 
-    text = request.get_json()
+    data = request.get_json()
 
-    if not isinstance(text, dict) or not isinstance(text.get("text"), str):
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str):
         return jsonify(), 400
 
-    id += 1
-    store[id] = text["text"]
+    note_id = next_id
+    next_id += 1
 
-    return jsonify(id=id), 201
+    store[note_id] = data["text"]
+
+    return jsonify(id=note_id), 201
 
 
-@app.route("/notes/<int:id>", methods=["GET"])
-def get_note(id):
-    if id not in store:
+@app.route("/notes/<int:note_id>", methods=["GET"])
+def get_note(note_id):
+    if note_id not in store:
         return jsonify(), 404
 
-    return jsonify(id=id, text=store[id]), 200
+    return jsonify(id=note_id, text=store[note_id]), 200
 
 
-@app.route("/notes/<int:id>", methods=["DELETE"])
-def delete_note(id):
-    if id not in store:
+@app.route("/notes/<int:note_id>", methods=["DELETE"])
+def delete_note(note_id):
+    if note_id not in store:
         return jsonify(), 404
 
-    store.pop(id)
+    del store[note_id]
 
-    return jsonify(), 204
+    return "", 204
+
+
+def main():
+    app.run(host="0.0.0.0", port=8080)
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080)
+    main()
