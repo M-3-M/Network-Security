@@ -1,0 +1,28 @@
+# From the terminal
+
+hcxpcapngtool -o hash.hc22000 capture-8.pcap
+
+hashcat -m 22000 -a 3 hash.hc22000 Acme?d?d?d?d?d?d
+
+hashcat -m 22000 hash.hc22000 --show
+
+->
+ddb4088d8a65f1b4b9bedcec6e9e0d93:001a1eaadfdf:3c22fb1ec9c5:Acme-WiFi:Acme898136
+3f90c6674e9dbb77c1a9ada5b524f071:001a1eaadfdf:a483e7e01df4:Acme-WiFi:Acme898136
+88efbdc5d157aeda6f0762afb7872a12:001a1eaadfdf:f01898448681:Acme-WiFi:Acme669438
+<-
+
+# From wireshark
+
+
+Modify -> Preferences -> Protocols -> IEEE 802.11 -> Decryption keys ->
+
+Key type    Key
+wpa-pwd     Acme898136:Acme-WiFi
+wpa-pwd     Acme669438:Acme-WiFi
+
+http
+
+tcp.stream eq 7
+
+netsec{e9ba37fb48a7eaa6e850bfdb7d40e2dc}
