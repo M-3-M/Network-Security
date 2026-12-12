@@ -1,6 +1,9 @@
 from scapy.all import EAPOL, Dot11, Dot11CCMP, rdpcap
 
-packets = rdpcap("capture-8.pcap")
+CAPTURE_FILE = "capture-8.pcap"
+DEVICE_ADDRESS = "a4:83:e7:06:57:69"
+
+packets = rdpcap(CAPTURE_FILE)
 
 filtered_packets = []
 
@@ -9,7 +12,7 @@ for pkt in packets:
         da = pkt[Dot11].addr1
         sa = pkt[Dot11].addr3 if pkt[Dot11].FCfield & 0x02 else pkt[Dot11].addr2
 
-        if da == "a4:83:e7:06:57:69" or sa == "a4:83:e7:06:57:69":
+        if da == DEVICE_ADDRESS or sa == DEVICE_ADDRESS:
             filtered_packets.append(pkt)
 
 eapol_positions = []
