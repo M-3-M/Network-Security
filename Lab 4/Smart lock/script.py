@@ -4,6 +4,7 @@ import zlib
 HOST = "0.0.0.0"
 PORT = 9101
 
+# Values from 0xbfa1af74 access address packets
 OPCODE = "01"
 COUNTER = "6d01"
 CHALLANGE = "dc44bc02"
@@ -14,6 +15,7 @@ max_counter = "7401"
 key = None
 
 
+# Calculate the CRC and compose the frame
 def build_plaintext(opcode: bytes, counter: bytes, challenge: bytes):
     data = opcode + counter + challenge
     crc = (zlib.crc32(data) & 0xFFFFFFFF).to_bytes(4, "little")
@@ -25,6 +27,7 @@ def xor(a: bytes, b: bytes):
     return bytes(x ^ y for x, y in zip(a, b))
 
 
+# Extract the key from the values of the packets of the access address chosen
 def key_decript():
     global key
 
@@ -45,17 +48,18 @@ class Handler(socketserver.StreamRequestHandler):
 
         line = self.rfile.readline().decode().strip()
         print(line)
+
         if not line.startswith("NOTIFY"):
             return
-        _, _handle, challenge_hex = line.split()
+
+        _, _, challenge_hex = line.split()
         challenge = bytes.fromhex(challenge_hex)
-        opcode = bytes.fromhex("00")
 
         max_counter = (
             int.from_bytes(bytes.fromhex(max_counter), "little") + 1
         ).to_bytes(2, "little")
 
-        frame = build_plaintext(opcode, max_counter, challenge)
+        frame = build_plaintext(bytes.fromhex("00"), max_counter, challenge)
 
         cript_frame = xor(frame, key)
 
@@ -66,8 +70,10 @@ class Handler(socketserver.StreamRequestHandler):
 
 
 def main():
+    # Calculate the key
     key_decript()
 
+    # Start the server
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.TCPServer((HOST, PORT), Handler) as server:
         server.serve_forever()
